@@ -1,0 +1,63 @@
+services:
+  private-vlm:
+    build: .
+    ports:
+      - "18100:8000"
+    env_file:
+      - .env
+    depends_on:
+      ollama:
+        condition: service_started
+    volumes:
+      - ./data:/app/data
+    restart: unless-stopped
+    networks:
+      - private-vlm-network
+      - docling-network
+
+  worker:
+    build: .
+    command: ["python", "-m", "private_vlm_service.job_worker"]
+    env_file:
+      - .env
+    depends_on:
+      ollama:
+        condition: service_started
+    volumes:
+      - ./data:/app/data
+    restart: unless-stopped
+    networks:
+      - private-vlm-network
+      - docling-network
+
+  document-worker:
+    build: .
+    command: ["python", "-m", "private_vlm_service.document_worker"]
+    env_file:
+      - .env
+    volumes:
+      - ./data:/app/data
+    restart: unless-stopped
+    networks:
+      - private-vlm-network
+      - docling-network
+
+  ollama:
+    image: ollama/ollama:latest
+    environment:
+      OLLAMA_CONTEXT_LENGTH: "${OLLAMA_CONTEXT_LENGTH:-32768}"
+      OLLAMA_NUM_PARALLEL: "${OLLAMA_NUM_PARALLEL:-2}"
+    volumes:
+      - ./ollama:/root/.ollama
+    restart: unless-stopped
+    gpus: all
+    networks:
+      - private-vlm-network
+
+networks:
+  private-vlm-network:
+    driver: bridge
+
+  docling-network:
+    external: true
+    name: docling-pipeline_docling-network

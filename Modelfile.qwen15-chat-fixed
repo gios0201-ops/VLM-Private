@@ -1,0 +1,16 @@
+FROM qwen:4b
+
+TEMPLATE """{{- if .System }}<|im_start|>system
+{{ .System }}<|im_end|>
+{{- end }}
+{{- range .Messages }}<|im_start|>{{ .Role }}
+{{ .Content }}<|im_end|>
+{{- end }}<|im_start|>assistant
+"""
+
+PARAMETER temperature 0.1
+PARAMETER num_ctx 32768
+PARAMETER stop <|im_start|>
+PARAMETER stop <|im_end|>
+
+SYSTEM """Ты полезный русскоязычный помощник. Отвечай законченными предложениями, точно и по существу. Не оставляй ответ пустым и не обрывай его на знаке препинания."""

@@ -1,0 +1,18 @@
+.env
+.env.before_*
+data/
+ollama/
+backups/
+code_backup_*/
+demo_documents/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+*.tar
+*.tar.gz
+*.zip
+*.bak
+# Снимки файлов, сделанные перед правками (не исходный код)
+*.before_*
