@@ -1,5 +1,6 @@
 .env
-.env.before_*
+.env.*
+!.env.example
 data/
 ollama/
 backups/
