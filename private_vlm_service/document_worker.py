@@ -2,7 +2,6 @@ import asyncio
 import logging
 from collections import Counter
 from dataclasses import dataclass
-from datetime import datetime
 from pathlib import Path
 
 from sqlalchemy import func, select, update
@@ -15,7 +14,7 @@ from .config import (
 )
 from .db import SessionLocal, init_db
 from .job_worker import JobCancellationRequested, _notify_finished_job
-from .models import Message
+from .models import Message, utc_now
 from .routes import _process_document_ocr
 
 logger = logging.getLogger("private_vlm.document_worker")
@@ -90,7 +89,7 @@ async def _finish_failed_attempt(
             message.stage = "cancelled"
             message.content = "Обработка отменена пользователем."
             message.error = None
-            message.completed_at = datetime.utcnow()
+            message.completed_at = utc_now()
         elif message.ocr_attempts < VLM_OCR_MAX_ATTEMPTS:
             message.status = "pending"
             message.stage = "ocr_queued"
@@ -105,7 +104,7 @@ async def _finish_failed_attempt(
             message.stage = "failed"
             message.content = "Не удалось распознать документ."
             message.error = str(error)[:2000]
-            message.completed_at = datetime.utcnow()
+            message.completed_at = utc_now()
         await db.commit()
 
 

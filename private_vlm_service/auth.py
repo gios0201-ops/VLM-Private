@@ -2,12 +2,12 @@ import hashlib
 import html
 import secrets
 import smtplib
-from datetime import datetime, timedelta
+from datetime import timedelta
 from email.message import EmailMessage
 from email.utils import formataddr
 
 from fastapi import Depends, HTTPException, Request, status
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from .config import (
@@ -20,12 +20,12 @@ from .config import (
     SMTP_HOST,
     SMTP_PASSWORD,
     SMTP_PORT,
-    SMTP_USER,
     SMTP_USE_SSL,
     SMTP_USE_TLS,
+    SMTP_USER,
 )
 from .db import session
-from .models import LoginToken, Session
+from .models import LoginToken, Session, utc_now
 
 
 def _hash(value: str) -> str:
@@ -113,11 +113,18 @@ async def current_user(request: Request, db: AsyncSession = Depends(session)) ->
     if not token:
         raise HTTPException(status_code=status.HTTP_303_SEE_OTHER, headers={"Location": "/login"})
     row = (await db.execute(select(Session).where(Session.token_hash == _hash(token)))).scalar_one_or_none()
-    if not row or row.expires_at <= datetime.utcnow():
+    if not row or row.expires_at <= utc_now():
         raise HTTPException(status_code=status.HTTP_303_SEE_OTHER, headers={"Location": "/login"})
-    row.last_seen = datetime.utcnow()
+    row.last_seen = utc_now()
     await db.commit()
     return row.email
+
+
+async def revoke_session(db: AsyncSession, token: str | None) -> None:
+    """Sign out this device only. Repeated logout is safe."""
+    if token:
+        await db.execute(delete(Session).where(Session.token_hash == _hash(token)))
+        await db.commit()
 
 
 async def create_login(db: AsyncSession, email: str) -> str:
@@ -126,7 +133,7 @@ async def create_login(db: AsyncSession, email: str) -> str:
         LoginToken(
             email=email,
             token_hash=_hash(raw),
-            expires_at=datetime.utcnow()
+            expires_at=utc_now()
             + timedelta(minutes=LOGIN_TOKEN_TTL_MINUTES),
         )
     )
@@ -136,10 +143,10 @@ async def create_login(db: AsyncSession, email: str) -> str:
 
 async def consume_login(db: AsyncSession, token: str) -> tuple[str, str] | None:
     row = (await db.execute(select(LoginToken).where(LoginToken.token_hash == _hash(token)))).scalar_one_or_none()
-    if not row or row.used_at or row.expires_at <= datetime.utcnow():
+    if not row or row.used_at or row.expires_at <= utc_now():
         return None
-    row.used_at = datetime.utcnow()
+    row.used_at = utc_now()
     raw_session = secrets.token_urlsafe(48)
-    db.add(Session(email=row.email, token_hash=_hash(raw_session), expires_at=datetime.utcnow() + timedelta(hours=SESSION_HOURS)))
+    db.add(Session(email=row.email, token_hash=_hash(raw_session), expires_at=utc_now() + timedelta(hours=SESSION_HOURS)))
     await db.commit()
     return row.email, raw_session
