@@ -4,25 +4,45 @@
   <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
   <title>Private VLM</title>
   <script src="https://unpkg.com/htmx.org@2.0.4"></script><script src="https://cdn.tailwindcss.com"></script>
-  <style>@keyframes vlm-progress{0%{transform:translateX(-100%)}50%{transform:translateX(130%)}100%{transform:translateX(360%)}}.vlm-progress-indeterminate{width:28%;animation:vlm-progress 1.6s ease-in-out infinite}</style>
+  <style>@keyframes vlm-progress{0%{transform:translateX(-100%)}50%{transform:translateX(130%)}100%{transform:translateX(360%)}}.vlm-progress-indeterminate{width:28%;animation:vlm-progress 1.6s ease-in-out infinite}
+    .grid > *, select, input { min-width: 0 }
+    select, input:not([type="checkbox"]) { max-width: 100% }
+    main { overflow-wrap: anywhere }
+    #messages pre { white-space: pre-wrap; overflow-wrap: anywhere }
+    @media (max-width: 767px) {
+      #history-panel:not(.expanded) { display: none }
+      #history-panel nav { max-height: 45vh; overflow-y: auto }
+      main input, main select, #history-panel input { font-size: 16px }
+      .rename-form { position: static; width: 100%; flex-wrap: wrap }
+      .rename-form input { width: 100%; flex-basis: 100% }
+    }
+  </style>
 </head>
 <body class="min-h-screen bg-slate-950 text-slate-100">
-<div class="mx-auto flex min-h-screen max-w-7xl">
-  <aside class="hidden w-72 border-r border-slate-800 bg-slate-900/70 p-5 md:block">
-    <div class="flex items-start justify-between gap-3"><div><p class="text-xs font-semibold uppercase tracking-[.2em] text-cyan-400">Private VLM</p><p class="mt-2 truncate text-sm text-slate-400">{{ email }}</p><p class="mt-1 text-xs text-emerald-400">Сейчас в сервисе: {{ active_users }}</p></div><form method="post" action="/logout"><button class="text-xs text-slate-500 hover:text-white">Выйти</button></form></div>
-    <a href="/" class="mt-8 block rounded-lg border border-slate-700 px-3 py-2 text-sm hover:border-cyan-400">+ Новый диалог</a>
-    <form method="get" action="/" class="mt-3"><input name="q" value="{{ search_query or '' }}" class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm" placeholder="Поиск по истории"></form>
+<div class="mx-auto flex min-h-screen max-w-7xl flex-col md:flex-row">
+  <div class="flex items-center justify-between gap-2 border-b border-slate-800 px-4 py-2 md:hidden">
+    <button type="button" id="history-toggle" aria-controls="history-panel"
+            aria-expanded="{{ 'true' if search_query else 'false' }}"
+            class="rounded-lg border border-slate-700 px-3 py-3 text-sm text-cyan-300">
+      История и аккаунт
+    </button>
+    <a class="py-3 text-sm text-slate-200" href="/">+ Новый диалог</a>
+  </div>
+  <aside id="history-panel" class="w-full min-w-0 border-r border-slate-800 bg-slate-900/70 p-5 md:w-72 md:shrink-0{% if search_query %} expanded{% endif %}">
+    <div class="flex items-start justify-between gap-3"><div class="min-w-0"><p class="text-xs font-semibold uppercase tracking-[.2em] text-cyan-400">Private VLM</p><p class="mt-2 truncate text-sm text-slate-400">{{ email }}</p><p class="mt-1 text-xs text-emerald-400">Сейчас в сервисе: {{ active_users }}</p></div><form method="post" action="/logout"><button class="rounded-lg border border-slate-700 px-3 py-3 text-sm text-slate-200 hover:text-white">Выйти</button></form></div>
+    <a href="/" class="mt-8 hidden md:block rounded-lg border border-slate-700 px-3 py-2 text-sm hover:border-cyan-400">+ Новый диалог</a>
+    <form method="get" action="/" class="mt-3"><input name="q" aria-label="Поиск по истории" value="{{ search_query or '' }}" class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm" placeholder="Поиск по истории"></form>
     <nav class="mt-6 space-y-1">
       {% for item in conversations %}
       <a href="/conversation/{{ item.id }}" class="block rounded-lg px-3 py-2 {% if item.id == active_id %}bg-slate-800{% else %}hover:bg-slate-800{% endif %}">
         <span class="block truncate text-sm {% if item.id == active_id %}text-cyan-300{% else %}text-slate-300{% endif %}">{{ item.title }}</span>
-        <span class="mt-1 block truncate text-xs text-slate-500">{{ model_label(item.model_key) }}{% if item.model_key %} · {{ model_data_label(item.model_key) }}{% endif %}</span>
+        <span class="mt-1 block truncate text-xs text-slate-400">{{ model_label(item.model_key) }}{% if item.model_key %} · {{ model_data_label(item.model_key) }}{% endif %}</span>
       </a>
       {% endfor %}
     </nav>
   </aside>
   <main class="flex min-w-0 flex-1 flex-col">
-    <header class="border-b border-slate-800 px-5 py-4 md:px-8"><p class="text-sm text-slate-400">Локальный анализ документов</p><div class="flex flex-wrap items-center justify-between gap-3"><h1 class="text-xl font-semibold">{{ active_conversation.title if active_conversation else 'Новый диалог' }}</h1>{% if active_conversation %}<div class="flex gap-2"><details class="relative"><summary class="cursor-pointer text-xs text-slate-400">Переименовать</summary><form method="post" action="/conversation/{{ active_id }}/rename" class="absolute right-0 z-10 mt-2 flex w-72 gap-2 border border-slate-700 bg-slate-900 p-2"><input name="title" value="{{ active_conversation.title }}" required class="min-w-0 flex-1 bg-slate-950 px-2 py-1 text-sm"><button class="text-xs text-cyan-300">Сохранить</button></form></details><form method="post" action="/conversation/{{ active_id }}/delete" onsubmit="return confirm('Удалить диалог и его файлы?')"><button class="text-xs text-red-300">Удалить</button></form></div>{% endif %}</div></header>
+    <header class="border-b border-slate-800 px-5 py-4 md:px-8"><p class="text-sm text-slate-400">Анализ документов</p><div class="flex flex-wrap items-center justify-between gap-3"><h1 class="text-xl font-semibold">{{ active_conversation.title if active_conversation else 'Новый диалог' }}</h1>{% if active_conversation %}<div class="flex gap-2"><details class="relative"><summary class="cursor-pointer text-xs text-slate-400">Переименовать</summary><form method="post" action="/conversation/{{ active_id }}/rename" class="rename-form absolute right-0 z-10 mt-2 flex w-72 gap-2 border border-slate-700 bg-slate-900 p-2"><input name="title" aria-label="Название диалога" value="{{ active_conversation.title }}" required class="min-w-0 flex-1 bg-slate-950 px-2 py-1 text-sm"><button class="text-xs text-cyan-300">Сохранить</button></form></details><form method="post" action="/conversation/{{ active_id }}/delete" onsubmit="return confirm('Удалить диалог и его файлы?')"><button class="text-xs text-red-300">Удалить</button></form></div>{% endif %}</div></header>
     <section id="messages" class="flex-1 space-y-5 overflow-y-auto px-5 py-6 md:px-8">
       {% if not messages %}<div class="mx-auto max-w-2xl border-l-2 border-cyan-400 bg-slate-900/60 p-6"><h2 class="text-lg font-semibold">Начните диалог</h2><p class="mt-2 text-sm leading-6 text-slate-400">Напишите сообщение для обычного чата или прикрепите документ для анализа.</p></div>{% endif %}
       {% for msg in messages %}{% if msg.role == 'user' %}<div class="ml-auto max-w-3xl rounded-xl bg-cyan-500/10 p-4"><div class="mb-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-cyan-300"><span>{{ model_label(msg.model_key) }}</span>{% if msg.answer_mode %}<span>{{ 'полное извлечение' if msg.answer_mode == 'full' else 'краткий ответ' }}</span>{% endif %}{% if msg.file_name %}<span class="truncate">{{ msg.file_name }}</span>{% endif %}</div><p class="whitespace-pre-wrap text-sm">{{ msg.content }}</p></div>{% else %}{% with message=msg %}{% include 'assistant_message.html' %}{% endwith %}{% endif %}{% endfor %}
@@ -30,13 +50,13 @@
     <form hx-post="/chat" hx-target="#messages" hx-swap="beforeend" hx-on::after-request="if(event.detail.successful) this.elements.question.value=''" class="border-t border-slate-800 bg-slate-900/80 p-5 md:px-8">
       <input type="hidden" name="conversation_id" value="{{ active_id }}">
       <div class="mx-auto max-w-5xl space-y-3">
-        <div class="grid gap-3 md:grid-cols-[260px_1fr_auto]">
-          <select id="chat-model-key" name="model_key" class="rounded-lg border border-slate-700 bg-slate-950 px-3 py-3 text-sm">
+        <div class="grid gap-3 lg:grid-cols-[250px_minmax(0,1fr)_auto]">
+          <select aria-label="Модель для чата" id="chat-model-key" name="model_key" class="rounded-lg border border-slate-700 bg-slate-950 px-3 py-3 text-sm">
             {% for key, model in models.items() %}
-            <option value="{{ key }}" data-cloud="{{ 'true' if model.cloud else 'false' }}" {% if not model.enabled %}disabled{% endif %} {% if key == default_model %}selected{% endif %}>{{ model.label }} · {{ model_data_label(key) }}{% if not model.enabled %} · не настроено{% endif %}</option>
+            <option value="{{ key }}" data-cloud="{{ 'true' if model.cloud else 'false' }}" {% if not model.enabled %}disabled{% endif %} {% if key == default_model %}selected{% endif %}>{{ 'Облако' if model.cloud else 'Локально' }} · {{ model.label }}{% if not model.enabled %} · не настроено{% endif %}</option>
             {% endfor %}
           </select>
-          <input name="question" required autocomplete="off" class="rounded-lg border border-slate-700 bg-slate-950 px-3 py-3 text-sm outline-none focus:border-cyan-400" placeholder="{% if active_id %}Напишите сообщение или задайте вопрос по документу{% else %}Напишите сообщение{% endif %}">
+          <input name="question" aria-label="Сообщение" required autocomplete="off" class="rounded-lg border border-slate-700 bg-slate-950 px-3 py-3 text-sm outline-none focus:border-cyan-400" placeholder="{% if active_id %}Напишите сообщение или задайте вопрос по документу{% else %}Напишите сообщение{% endif %}">
           <button class="rounded-lg bg-cyan-500 px-5 py-3 font-semibold text-slate-950 hover:bg-cyan-300">Отправить</button>
         </div>
         <div class="grid gap-3 sm:grid-cols-2">
@@ -55,18 +75,18 @@
       <input type="hidden" name="conversation_id" value="{{ active_id }}">
       <div class="mx-auto max-w-5xl space-y-3">
         <div class="grid gap-3 md:grid-cols-2">
-          <select id="model-key" name="model_key" class="rounded-lg border border-slate-700 bg-slate-950 px-3 py-3 text-sm">
+          <select aria-label="Модель для документа" id="model-key" name="model_key" class="rounded-lg border border-slate-700 bg-slate-950 px-3 py-3 text-sm">
             {% for key, model in models.items() %}
-            <option value="{{ key }}" data-cloud="{{ 'true' if model.cloud else 'false' }}" data-description="{{ model.description }}" {% if not model.enabled %}disabled{% endif %} {% if key == default_model %}selected{% endif %}>{{ model.label }} · {{ model_data_label(key) }}{% if not model.enabled %} · не настроено{% endif %}</option>
+            <option value="{{ key }}" data-cloud="{{ 'true' if model.cloud else 'false' }}" data-description="{{ model.description }}" {% if not model.enabled %}disabled{% endif %} {% if key == default_model %}selected{% endif %}>{{ 'Облако' if model.cloud else 'Локально' }} · {{ model.label }}{% if not model.enabled %} · не настроено{% endif %}</option>
             {% endfor %}
           </select>
-          <select id="prompt-mode" name="prompt_mode" class="rounded-lg border border-slate-700 bg-slate-950 px-3 py-3 text-sm">{% for key, item in prompts.items() %}<option value="{{ key }}">{{ item.label }}</option>{% endfor %}<option value="custom">Свой промпт</option></select>
+          <select aria-label="Задача для документа" id="prompt-mode" name="prompt_mode" class="rounded-lg border border-slate-700 bg-slate-950 px-3 py-3 text-sm">{% for key, item in prompts.items() %}<option value="{{ key }}">{{ item.label }}</option>{% endfor %}<option value="custom">Свой промпт</option></select>
         </div>
         <div class="grid gap-3 sm:grid-cols-2">
           <label class="text-xs text-slate-400">Полнота извлечения<select name="answer_mode" class="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100"><option value="concise">Краткая сводка</option><option value="full">Все данные по каждой части</option></select></label>
           <label class="text-xs text-slate-400">Формат результата<select name="output_format" class="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100"><option value="chat">Текстом в чате</option><option value="docx">Скачать DOCX</option><option value="pdf">Скачать PDF</option><option value="txt">Скачать TXT</option><option value="md">Скачать Markdown</option><option value="json">Скачать JSON</option></select></label>
         </div>
-        <div class="grid gap-3 md:grid-cols-[1fr_auto]">
+        <div class="grid gap-3 md:grid-cols-[minmax(0,1fr)_auto]">
           <input name="prompt" class="rounded-lg border border-slate-700 bg-slate-950 px-3 py-3 text-sm outline-none focus:border-cyan-400" placeholder="Дополнительное указание или свой промпт">
           <label for="document-file" class="cursor-pointer rounded-lg border border-slate-700 px-4 py-3 text-center text-sm hover:border-cyan-400">Выбрать файл</label>
           <input id="document-file" name="file" type="file" required accept=".pdf,.png,.jpg,.jpeg,.webp" class="sr-only">
@@ -92,10 +112,10 @@
     <details class="border-t border-slate-800 bg-slate-900/80 px-5 pb-5 text-sm text-slate-400 md:px-8">
       <summary class="mx-auto max-w-5xl cursor-pointer py-3 hover:text-white">Повторный анализ без OCR</summary>
       <form method="post" action="/conversation/{{ active_id }}/reanalyze" class="mx-auto grid max-w-5xl gap-3 md:grid-cols-2">
-        <select name="model_key" class="rounded-lg border border-slate-700 bg-slate-950 px-3 py-2">{% for key, model in models.items() %}<option value="{{ key }}" {% if not model.enabled %}disabled{% endif %}>{{ model.label }}</option>{% endfor %}</select>
-        <select name="prompt_mode" class="rounded-lg border border-slate-700 bg-slate-950 px-3 py-2">{% for key, item in prompts.items() %}<option value="{{ key }}">{{ item.label }}</option>{% endfor %}<option value="custom">Свой промпт</option></select>
+        <select aria-label="Модель повторного анализа" name="model_key" class="rounded-lg border border-slate-700 bg-slate-950 px-3 py-2">{% for key, model in models.items() %}<option value="{{ key }}" {% if not model.enabled %}disabled{% endif %}>{{ model.label }}</option>{% endfor %}</select>
+        <select aria-label="Задача повторного анализа" name="prompt_mode" class="rounded-lg border border-slate-700 bg-slate-950 px-3 py-2">{% for key, item in prompts.items() %}<option value="{{ key }}">{{ item.label }}</option>{% endfor %}<option value="custom">Свой промпт</option></select>
         <input name="prompt" class="rounded-lg border border-slate-700 bg-slate-950 px-3 py-2" placeholder="Дополнительное указание или свой промпт">
-        <div class="grid grid-cols-2 gap-3"><select name="answer_mode" class="rounded-lg border border-slate-700 bg-slate-950 px-3 py-2"><option value="concise">Кратко</option><option value="full">Полностью</option></select><select name="output_format" class="rounded-lg border border-slate-700 bg-slate-950 px-3 py-2"><option value="chat">В чат</option><option value="docx">DOCX</option><option value="pdf">PDF</option><option value="md">Markdown</option><option value="json">JSON</option></select></div>
+        <div class="grid grid-cols-2 gap-3"><select aria-label="Полнота повторного анализа" name="answer_mode" class="rounded-lg border border-slate-700 bg-slate-950 px-3 py-2"><option value="concise">Кратко</option><option value="full">Полностью</option></select><select aria-label="Формат повторного анализа" name="output_format" class="rounded-lg border border-slate-700 bg-slate-950 px-3 py-2"><option value="chat">В чат</option><option value="docx">DOCX</option><option value="pdf">PDF</option><option value="md">Markdown</option><option value="json">JSON</option></select></div>
         <label class="md:col-span-2 text-xs text-amber-200"><input name="cloud_confirm" value="yes" type="checkbox" class="mr-2">Разрешаю передачу OCR-текста в DeepSeek, если выбрана облачная модель</label>
         <button class="md:col-span-2 rounded-lg border border-cyan-500 px-4 py-2 text-cyan-300 hover:bg-cyan-500/10">Запустить повторный анализ</button>
       </form>
@@ -103,8 +123,8 @@
     <details class="border-t border-slate-800 bg-slate-900/80 px-5 pb-5 text-sm text-slate-400 md:px-8">
       <summary class="mx-auto max-w-5xl cursor-pointer py-3 hover:text-white">Сравнить две модели</summary>
       <form method="post" action="/conversation/{{ active_id }}/compare" class="mx-auto grid max-w-5xl gap-3 md:grid-cols-2">
-        <select name="model_a" class="rounded-lg border border-slate-700 bg-slate-950 px-3 py-2">{% for key, model in models.items() %}{% if model.enabled %}<option value="{{ key }}">{{ model.label }}</option>{% endif %}{% endfor %}</select>
-        <select name="model_b" class="rounded-lg border border-slate-700 bg-slate-950 px-3 py-2">{% for key, model in models.items() %}{% if model.enabled %}<option value="{{ key }}" {% if key == 'qwen3_4b' %}selected{% endif %}>{{ model.label }}</option>{% endif %}{% endfor %}</select>
+        <select aria-label="Первая модель" name="model_a" class="rounded-lg border border-slate-700 bg-slate-950 px-3 py-2">{% for key, model in models.items() %}{% if model.enabled %}<option value="{{ key }}">{{ model.label }}</option>{% endif %}{% endfor %}</select>
+        <select aria-label="Вторая модель" name="model_b" class="rounded-lg border border-slate-700 bg-slate-950 px-3 py-2">{% for key, model in models.items() %}{% if model.enabled %}<option value="{{ key }}" {% if key == 'qwen3_4b' %}selected{% endif %}>{{ model.label }}</option>{% endif %}{% endfor %}</select>
         <input name="prompt" class="md:col-span-2 rounded-lg border border-slate-700 bg-slate-950 px-3 py-2" placeholder="Одинаковый промпт для обеих моделей">
         <label class="md:col-span-2 text-xs text-amber-200"><input name="cloud_confirm" value="yes" type="checkbox" class="mr-2">Разрешаю передачу OCR-текста в DeepSeek, если выбрана облачная модель</label>
         <button class="md:col-span-2 rounded-lg border border-cyan-500 px-4 py-2 text-cyan-300 hover:bg-cyan-500/10">Запустить сравнение</button>
@@ -114,6 +134,12 @@
   </main>
 </div>
 <script>
+const historyToggle = document.getElementById('history-toggle');
+const historyPanel = document.getElementById('history-panel');
+historyToggle.addEventListener('click', () => {
+  const expanded = historyPanel.classList.toggle('expanded');
+  historyToggle.setAttribute('aria-expanded', String(expanded));
+});
 const promptDefinitions = {{ prompts | tojson }};
 const select = document.getElementById('prompt-mode');
 const help = document.getElementById('prompt-help');

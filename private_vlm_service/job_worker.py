@@ -2,11 +2,11 @@ import asyncio
 import logging
 from collections import Counter
 from dataclasses import dataclass
-from datetime import datetime
 from pathlib import Path
 
 from sqlalchemy import func, select, update
 
+from .auth import send_job_status_email
 from .config import (
     AUTH_PUBLIC_BASE_URL,
     MODEL_REGISTRY,
@@ -18,9 +18,8 @@ from .config import (
     VLM_LOCAL_CAPACITY,
     VLM_PER_USER_MAX_IN_FLIGHT,
 )
-from .auth import send_job_status_email
 from .db import SessionLocal, init_db
-from .models import Message
+from .models import Message, utc_now
 from .routes import _process, _process_chat
 
 logger = logging.getLogger("private_vlm.worker")
@@ -163,7 +162,7 @@ async def _run_job(message_id: str) -> None:
                 message.stage = "cancelled"
                 message.content = "Обработка отменена пользователем."
                 message.error = None
-                message.completed_at = datetime.utcnow()
+                message.completed_at = utc_now()
                 await db.commit()
     except TimeoutError:
         async with SessionLocal() as db:
@@ -189,7 +188,7 @@ async def _run_job(message_id: str) -> None:
                 else:
                     message.status = "failed"
                     message.stage = "failed"
-                    message.completed_at = datetime.utcnow()
+                    message.completed_at = utc_now()
                     message.content = "Обработка остановлена после повторного превышения времени."
                     message.error = (
                         f"Превышен лимит {VLM_JOB_TIMEOUT_SECONDS} секунд за попытку; "

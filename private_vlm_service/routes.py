@@ -4,35 +4,42 @@ import json
 import re
 import secrets
 import time
+from datetime import timedelta
 from io import BytesIO
-from datetime import datetime, timedelta
 from pathlib import Path
 from uuid import uuid4
 
+import pymupdf
+from docx import Document
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from fastapi.templating import Jinja2Templates
-import pymupdf
-from docx import Document
 from sqlalchemy import delete, distinct, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from .auth import allowed_email, consume_login, create_login, current_user, send_login_email
+from .auth import (
+    allowed_email,
+    consume_login,
+    create_login,
+    current_user,
+    revoke_session,
+    send_login_email,
+)
 from .config import (
+    ACTIVE_USER_MINUTES,
     ALLOWED_EMAIL_DOMAINS,
     ALLOWED_EXTENSIONS,
-    ACTIVE_USER_MINUTES,
     AUTH_COOKIE,
     AUTH_COOKIE_SECURE,
     AUTH_PUBLIC_BASE_URL,
     MAX_UPLOAD_MB,
     MODEL_REGISTRY,
     PROMPT_DEFINITIONS,
-    SYSTEM_PROMPTS,
     SESSION_HOURS,
+    SYSTEM_PROMPTS,
     UPLOAD_DIR,
-    VLM_CHAT_HISTORY_MESSAGES,
     VLM_CHAT_HISTORY_ITEM_CHARS,
+    VLM_CHAT_HISTORY_MESSAGES,
     VLM_CLOUD_MAX_IN_FLIGHT,
     VLM_DEFAULT_MODEL,
     VLM_JOB_MAX_ATTEMPTS,
@@ -41,7 +48,7 @@ from .config import (
     model_label,
 )
 from .db import SessionLocal, session
-from .models import Conversation, LoginToken, Message, Session
+from .models import Conversation, Message, Session, utc_now
 from .ocr import extract_ocr
 from .vlm import complete, continue_chat
 
@@ -303,13 +310,13 @@ def _asks_for_processing_time(question: str) -> bool:
 
 
 async def _active_users(db: AsyncSession) -> int:
-    cutoff = datetime.utcnow() - timedelta(minutes=ACTIVE_USER_MINUTES)
+    cutoff = utc_now() - timedelta(minutes=ACTIVE_USER_MINUTES)
     return int(
         (
             await db.execute(
                 select(func.count(distinct(Session.email))).where(
                     Session.last_seen >= cutoff,
-                    Session.expires_at > datetime.utcnow(),
+                    Session.expires_at > utc_now(),
                 )
             )
         ).scalar_one()
@@ -346,7 +353,7 @@ async def _process_document_ocr(message_id: str, path: Path) -> None:
         if not message or message.status != "processing":
             return
         if message.started_at is None:
-            message.started_at = datetime.utcnow()
+            message.started_at = utc_now()
         message.stage = "ocr"
         await db.commit()
 
@@ -395,7 +402,7 @@ async def _process(
         message.status = "processing"
         message.stage = "vlm"
         if message.started_at is None:
-            message.started_at = datetime.utcnow()
+            message.started_at = utc_now()
         await db.commit()
         try:
             conversation_row = await db.get(Conversation, message.conversation_id)
@@ -465,7 +472,7 @@ async def _process(
             await _check_cancel(db, message)
             message.status = "completed"
             message.stage = "completed"
-            message.completed_at = datetime.utcnow()
+            message.completed_at = utc_now()
             if conversation_row:
                 conversation_row.document_path = str(path)
                 conversation_row.ocr_text = ocr_text
@@ -479,16 +486,16 @@ async def _process(
             message.status = "cancelled"
             message.stage = "cancelled"
             message.content = "Обработка отменена пользователем."
-            message.completed_at = datetime.utcnow()
+            message.completed_at = utc_now()
         except Exception as exc:
             message.status = "failed"
             message.stage = "failed"
             message.error = str(exc)[:2000]
             message.content = "Обработка не выполнена. Проверьте настройки локальных OCR/VLM endpoint’ов."
-            message.completed_at = datetime.utcnow()
+            message.completed_at = utc_now()
         if message.started_at:
             message.processing_seconds = max(
-                0.0, (datetime.utcnow() - message.started_at).total_seconds()
+                0.0, (utc_now() - message.started_at).total_seconds()
             )
         else:
             message.processing_seconds = time.perf_counter() - started_at
@@ -506,7 +513,7 @@ async def _process_chat(
             return
         message.status = "processing"
         message.stage = "chat"
-        message.started_at = datetime.utcnow()
+        message.started_at = utc_now()
         await db.commit()
         try:
             await _check_cancel(db, message)
@@ -590,19 +597,19 @@ async def _process_chat(
             )
             message.status = "completed"
             message.stage = "completed"
-            message.completed_at = datetime.utcnow()
+            message.completed_at = utc_now()
             conversation_row.model_key = model_key
         except JobCancelled:
             message.status = "cancelled"
             message.stage = "cancelled"
             message.content = "Запрос отменен пользователем."
-            message.completed_at = datetime.utcnow()
+            message.completed_at = utc_now()
         except Exception as exc:
             message.status = "failed"
             message.stage = "failed"
             message.error = str(exc)[:2000]
             message.content = "Не удалось получить ответ на вопрос."
-            message.completed_at = datetime.utcnow()
+            message.completed_at = utc_now()
         message.processing_seconds = time.perf_counter() - started_at
         await db.commit()
 
@@ -629,8 +636,11 @@ async def request_login(request: Request, email: str = Form(...), db: AsyncSessi
     url = f"{verify_base}{verify_path}?token={token}"
     try:
         await asyncio.to_thread(send_login_email, email, url)
-    except Exception as exc:
-        return HTMLResponse(f'<p class="error">Не удалось отправить письмо: {_e(exc)}</p>', status_code=500)
+    except Exception:
+        return HTMLResponse(
+            '<p class="error">Не удалось отправить письмо. Повторите попытку позже.</p>',
+            status_code=500,
+        )
     return HTMLResponse('<p class="success">Ссылка для входа отправлена на почту.</p>')
 
 
@@ -654,7 +664,8 @@ async def verify(token: str, db: AsyncSession = Depends(session)) -> RedirectRes
 
 
 @router.post("/logout")
-async def logout() -> RedirectResponse:
+async def logout(request: Request, db: AsyncSession = Depends(session)) -> RedirectResponse:
+    await revoke_session(db, request.cookies.get(AUTH_COOKIE))
     response = RedirectResponse("/login", status_code=303)
     response.delete_cookie(AUTH_COOKIE, path="/")
     return response
@@ -1043,7 +1054,7 @@ async def cancel_message(
             row.status = "cancelled"
             row.stage = "cancelled"
             row.content = "Задание отменено до начала обработки."
-            row.completed_at = datetime.utcnow()
+            row.completed_at = utc_now()
         else:
             row.stage = "cancelling"
         await db.commit()

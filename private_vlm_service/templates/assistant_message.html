@@ -1,5 +1,5 @@
 <div {% if message.status in ['pending', 'processing'] %}hx-get="/message/{{ message.id }}" hx-trigger="every 2s" hx-target="this" hx-swap="outerHTML"{% endif %} class="max-w-3xl rounded-xl border border-slate-800 bg-slate-900 p-4">
-  <div class="mb-3 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
+  <div class="mb-3 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-400">
     <span>{{ model_label(message.model_key) }} · {{ model_data_label(message.model_key) }}{% if message.answer_mode %} · {{ 'полное извлечение' if message.answer_mode == 'full' else 'краткий ответ' }}{% endif %}</span>
     <span>{{ {'pending': 'в очереди', 'processing': 'обрабатывается', 'completed': 'готово', 'failed': 'ошибка', 'cancelled': 'отменено'}.get(message.status, message.status) }}{% if message.processing_seconds is not none %} · {{ '%.1f'|format(message.processing_seconds) }} с{% endif %}</span>
   </div>
@@ -15,17 +15,17 @@
           {% else %}
             <p class="mt-1 text-xs leading-5 text-slate-400">Задача сохранена и ожидает запуска. Обработка начнётся автоматически; страницу можно закрыть.</p>
           {% endif %}
-          {% if estimated_wait %}<p class="mt-1 text-xs text-slate-500">Ожидаемое время до запуска: примерно {{ estimated_wait }}. Оценка рассчитана по завершённым заданиям этой модели.</p>{% endif %}
+          {% if estimated_wait %}<p class="mt-1 text-xs text-slate-400">Ожидаемое время до запуска: примерно {{ estimated_wait }}. Оценка рассчитана по завершённым заданиям этой модели.</p>{% endif %}
         </div>
       {% endif %}
       <div class="mb-1 flex justify-between gap-4 text-xs text-slate-400"><span>{{ {'ocr_queued': 'Очередь распознавания', 'model_queued': 'Очередь выбранной модели', 'queued': 'Ожидание запуска', 'starting': 'Запуск модели', 'ocr': 'Распознавание страниц', 'vlm': 'Передача блока модели', 'vlm_reading': 'Модель читает документ', 'synthesizing': 'Формирование общего ответа', 'finalizing': 'Проверка и подготовка результата', 'cancelling': 'Отмена обработки', 'chat': 'Подготовка ответа'}.get(message.stage, 'Обработка') }}</span><span class="shrink-0">{% if message.stage == 'cancelling' %}подождите{% elif message.progress_total and message.progress_total > 1 %}{{ message.progress_current }} / {{ message.progress_total }}{% elif message.status == 'processing' %}выполняется{% endif %}</span></div>
-      {% if message.stage == 'vlm_reading' %}<p class="mb-2 text-xs leading-5 text-slate-500">Модель анализирует переданные страницы. Ответ поступит целиком после завершения этого этапа.</p>{% elif message.stage == 'synthesizing' %}<p class="mb-2 text-xs leading-5 text-slate-500">Все части прочитаны. Модель объединяет их в единый ответ и устраняет повторы.</p>{% elif message.stage == 'finalizing' %}<p class="mb-2 text-xs leading-5 text-slate-500">Анализ завершён. Сервис проверяет полноту и сохраняет результат.</p>{% endif %}
+      {% if message.stage == 'vlm_reading' %}<p class="mb-2 text-xs leading-5 text-slate-400">Модель анализирует переданные страницы. Ответ поступит целиком после завершения этого этапа.</p>{% elif message.stage == 'synthesizing' %}<p class="mb-2 text-xs leading-5 text-slate-400">Все части прочитаны. Модель объединяет их в единый ответ и устраняет повторы.</p>{% elif message.stage == 'finalizing' %}<p class="mb-2 text-xs leading-5 text-slate-400">Анализ завершён. Сервис проверяет полноту и сохраняет результат.</p>{% endif %}
       {% if message.job_attempts and message.job_attempts > 1 %}<p class="mb-2 text-xs text-amber-300">Автоматическая попытка {{ message.job_attempts }} из {{ job_max_attempts or 2 }}</p>{% endif %}
       <div class="h-1.5 overflow-hidden rounded bg-slate-800">{% if message.status == 'processing' and (message.progress_total <= 1 or message.stage in ['synthesizing', 'finalizing']) %}<div class="vlm-progress-indeterminate h-full bg-cyan-400"></div>{% else %}<div class="h-full bg-cyan-400 transition-all duration-500" style="width: {{ ((message.progress_current / message.progress_total * 100) if message.progress_total else 3)|round }}%"></div>{% endif %}</div>
       {% if message.stage == 'cancelling' %}<p class="mt-3 text-xs text-amber-300">Запрос на отмену принят. Останавливаем текущую операцию…</p>{% else %}<form class="mt-3" hx-post="/message/{{ message.id }}/cancel" hx-target="closest div.max-w-3xl" hx-swap="outerHTML"><button type="submit" class="text-xs text-red-300 hover:text-red-200">Отменить обработку</button></form>{% endif %}
     </div>
   {% endif %}
-  {% if message.source_pages or message.ocr_pages or message.processed_pages %}<p class="mb-3 text-xs text-slate-500">Страниц в файле: {{ message.source_pages or '—' }} · OCR: {{ message.ocr_pages or '—' }} · обработано моделью: {{ message.processed_pages or '—' }}</p>{% endif %}
+  {% if message.source_pages or message.ocr_pages or message.processed_pages %}<p class="mb-3 text-xs text-slate-400">Страниц в файле: {{ message.source_pages or '—' }} · OCR: {{ message.ocr_pages or '—' }} · обработано моделью: {{ message.processed_pages or '—' }}</p>{% endif %}
   {% if message.retry_count %}<p class="mb-3 text-xs text-amber-300">Повторов ошибочного блока: {{ message.retry_count }}</p>{% endif %}
   {% if message.status == 'completed' and message.output_format in ['txt', 'md', 'json', 'docx', 'pdf'] %}
     <p class="text-sm text-slate-200">Результат подготовлен в формате {{ message.output_format | upper }}.</p>

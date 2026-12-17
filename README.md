@@ -126,7 +126,7 @@ SMTP_USE_SSL=true
 AUTH_EMAIL_SUBJECT=Ссылка для входа в Private VLM
 ```
 
-3. Проверьте внешнюю Docker-сеть:
+3. Проверьте внешнюю Docker-сеть. Её и сервис OCR нужно подготовить отдельно. При другом имени сети измените `networks.docling-network.name` в Compose и проверьте `OCR_URL`. Интерфейс загружает HTMX и Tailwind с внешних CDN.
 
 ```bash
 docker network inspect docling-pipeline_docling-network >/dev/null
@@ -265,6 +265,17 @@ DEEPSEEK_PRO_MODEL=deepseek-v4-pro
 8. Пользователь может продолжить диалог, повторить анализ без OCR либо сравнить
    модели.
 
+## Локальная проверка
+
+Запускайте команды из корня проекта в окружении Python 3.12 или 3.13 с Poetry.
+
+```bash
+poetry install --no-root
+poetry run python -m unittest discover -s tests -v
+```
+
+Тесты поднимают временную базу SQLite и имитируют доставку почты. Они проверяют выход с одного устройства при активном втором сеансе, повторное открытие одноразовой ссылки, обработку ошибки почты и доступ к истории на телефоне. Реальные SMTP, OCR и модели проверяйте на отдельном стенде.
+
 ## Обновление
 
 Проверьте код до пересборки:
@@ -277,10 +288,10 @@ sudo docker compose config -q
 Примените обновление:
 
 ```bash
-sudo docker compose up -d --build --force-recreate private-vlm worker
+sudo docker compose up -d --build --force-recreate private-vlm worker document-worker
 ```
 
-Перезапуск worker прерывает активные задания. Выполняйте его после завершения
+Перезапуск обработчиков прерывает активные задания. Выполняйте его после завершения
 обработки либо заранее отмените задания через интерфейс. При обычном рестарте
 задания со статусом `processing` возвращаются в очередь.
 
@@ -291,13 +302,14 @@ sudo docker compose up -d --build --force-recreate private-vlm worker
 ```bash
 tar -czf private-vlm-backup.tar.gz \
   --exclude='ollama' \
-  .env docker-compose.yml private_vlm_service scripts \
+  .env docker-compose.yml Dockerfile pyproject.toml README.md private_vlm_service scripts \
   Modelfile.qwen15-chat-fixed data
 ```
 
+Архив содержит ключи, сессии и документы. Храните его в защищённом месте вне Git.
+
 Каталог `ollama` можно не архивировать: модели повторно скачиваются скриптом.
-Для консистентной копии SQLite рекомендуется на время архивации остановить API и
-worker либо предварительно скопировать `data/vlm.sqlite3` средствами SQLite.
+Для консистентной копии SQLite рекомендуется на время архивации остановить API и оба обработчика (`worker` и `document-worker`) либо предварительно скопировать `data/vlm.sqlite3` средствами SQLite.
 
 ## Диагностика
 
@@ -305,7 +317,7 @@ worker либо предварительно скопировать `data/vlm.sq
 
 ```bash
 sudo docker compose ps
-sudo docker compose logs --tail=100 private-vlm worker ollama
+sudo docker compose logs --tail=100 private-vlm worker document-worker ollama
 curl -i http://localhost:18100/health
 ```
 
@@ -339,7 +351,7 @@ sudo docker compose exec -T private-vlm python -c \
 ## Безопасность
 
 - История фильтруется по адресу аутентифицированного пользователя.
-- Одноразовые ссылки и сессии хранятся в виде хешей.
+- Одноразовые ссылки и сессии хранятся в виде хешей. Выход отзывает текущую сессию на сервере. На телефоне выход и поиск доступны через «История и аккаунт».
 - Рабочие секреты находятся только в `.env`.
 - Локальные OCR и Ollama не требуют отправки документа за пределы сервера.
 - Облачная обработка отключена по умолчанию и требует подтверждения.
@@ -354,11 +366,13 @@ private_vlm_service/
 │   ├── auth.py          # почтовая авторизация и уведомления
 │   ├── config.py        # параметры, модели и системные сценарии
 │   ├── db.py            # SQLite и обновление схемы
+│   ├── document_worker.py  # очередь извлечения текста
 │   ├── job_worker.py    # очередь, лимиты, отмена и повторы
 │   ├── ocr.py           # текстовый слой PDF и OCR
 │   ├── routes.py        # HTTP/HTMX, экспорт и пользовательские операции
 │   ├── vlm.py           # запросы моделей, части документа и синтез
 │   └── templates/       # Jinja2/HTMX-интерфейс
+├── tests/              # изолированные проверки входа и выхода
 ├── scripts/
 │   ├── pull_models.sh
 │   ├── sync_env.sh
